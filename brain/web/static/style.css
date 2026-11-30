@@ -430,6 +430,12 @@ kbd { padding: 1px 5px; border: 1px solid var(--line); border-radius: 4px; color
 .hit-file { display: inline-flex; align-items: center; gap: .4rem; font-weight: 700; overflow-wrap: anywhere; }
 .hits ul { margin: .25rem 0 0; padding: 0; list-style: none; }
 .hits li { display: flex; gap: .7rem; padding: .08rem 0; overflow-wrap: anywhere; }
+.adder { margin-bottom: 1.25rem; padding: .6rem .8rem; border: 1px solid var(--line); border-radius: 8px; }
+.adder summary { cursor: pointer; font-weight: 700; }
+.adder .search { margin: .6rem 0 .4rem; }
+.adder .note .banner { margin: .4rem 0; }
+.adder-hits { margin: 0; padding: 0; list-style: none; max-height: 20rem; overflow-y: auto; }
+.adder-hits li { display: grid; grid-template-columns: 5.5rem 1fr auto auto; gap: .7rem; align-items: center; padding: .2rem 0; overflow-wrap: anywhere; }
 .line-no { flex: none; min-width: 2.2rem; color: var(--dim); font: .85rem/1.75 var(--mono); text-align: right; }
 mark { border-radius: 2px; background: var(--mark); color: inherit; }
 
