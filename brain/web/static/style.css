@@ -275,7 +275,7 @@ kbd { padding: 1px 5px; border: 1px solid var(--line); border-radius: 4px; color
 .prose pre code { padding: 0; background: none; }
 .prose table { display: block; max-width: 100%; border-collapse: collapse; overflow-x: auto; font-size: .92em; }
 .prose th, .prose td { padding: .35rem .7rem; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
-.prose th { color: var(--dim); font-weight: 400; }
+.prose th { color: var(--dim); font-weight: 400; overflow-wrap: normal; }
 .front { margin-bottom: 1.5rem; padding: .7rem 1rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); font-size: 14.5px; }
 .source { margin: 0; font: .9em/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 
