@@ -244,6 +244,17 @@ No delete tool. Undo = git, or the dashboard's history.
 - Edit and create knowledge files with live preview. Skills are view-only.
 - Per-file history, diff, and restore. A restore is a new commit.
 - No delete, rename, or move.
+- Tools: local programs' output folders, view only, under "Tools" in the sidebar. Markdown and YAML files at the top of each folder are listed; a tool opens on its `overview.md` when there is one. The open page is fetched again every minute.
+
+Tools are listed in `~/.config/brain/tools.toml` (`$XDG_CONFIG_HOME/brain/tools.toml`), outside the repo, read when the server starts:
+
+```toml
+[[tool]]
+name = "market"                    # letters, digits, - or _
+outputs = "/srv/market/out"        # absolute folder
+```
+
+No file, no Tools section. A file that breaks these rules is logged and ignored; the rest of the server runs. Only plain top-level `.md`, `.yaml`, `.yml` and `.json` files are served, up to 4 MB each.
 
 Third-party libraries are vendored, so the page makes no outside requests: [`brain/web/static/vendor/README.md`](brain/web/static/vendor/README.md).
 

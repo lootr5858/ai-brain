@@ -11,7 +11,7 @@ from starlette.websockets import WebSocketDisconnect
 
 from brain import app, auth
 from brain.store import MAX_BYTES, Store
-from brain.web.api import MAX_BODY
+from brain.web.api import MAX_BODY, MAX_TOOL_FILE, load_tools
 from test_auth import ISSUER, OTHER_KEY, OWNER, SECRET, access_check, access_jwt
 from test_store import git, repo
 
@@ -281,6 +281,93 @@ class WriteTest(WebCase):
                 response = self.client.post("/api/restore", json={"path": "profile.md", "sha": sha}, headers=PAGE)
                 self.assertEqual(response.status_code, 400)
 
+
+
+class ToolsTest(WebCase):
+    def setUp(self):
+        super().setUp()
+        self.outputs = self.brain / "outputs"
+        self.outputs.mkdir()
+        (self.outputs / "overview.md").write_text("# Overview\n\n[A](A.md)\n")
+        (self.outputs / "A.md").write_text("# A\n")
+        (self.outputs / "symbols.json").write_text('[{"symbol": "A"}]\n')
+        (self.outputs / "notes.txt").write_text("not shown\n")
+        (self.outputs / ".hidden.md").write_text("not shown\n")
+        (self.outputs / "overview.md.tmp").write_text("half written\n")
+        (self.outputs / "sub").mkdir()
+        (self.outputs / "sub" / "deep.md").write_text("not shown\n")
+        (self.outputs / "link.md").symlink_to(self.user / "profile.md")
+        oauth = auth.OAuth(ISSUER, SECRET, access_check())
+        tools = [{"name": "market", "outputs": self.outputs}]
+        client = TestClient(app.create(self.brain, oauth, tools), base_url=ISSUER, follow_redirects=False)
+        client.__enter__()
+        self.addCleanup(client.__exit__, None, None, None)
+        self.client = client
+
+    def tool_file(self, path, tool="market"):
+        return self.client.get("/api/tool/file", params={"tool": tool, "path": path}, headers=OWNER)
+
+    def test_list_shows_top_level_md_yaml_json_only(self):
+        listing = self.client.get("/api/tools", headers=OWNER).json()
+        self.assertEqual(listing, [{"name": "market", "files": [
+            {"path": "A.md", "size": 4}, {"path": "overview.md", "size": 22}, {"path": "symbols.json", "size": 18}]}])
+
+    def test_read(self):
+        response = self.tool_file("overview.md")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["text"], "# Overview\n\n[A](A.md)\n")
+        self.assertEqual(self.tool_file("symbols.json").json()["text"], '[{"symbol": "A"}]\n')
+
+    def test_refusals(self):
+        for path in ("../user/profile.md", "sub/deep.md", ".hidden.md", "notes.txt", "overview.md.tmp",
+                     "link.md", "absent.md", "/etc/passwd", ""):
+            with self.subTest(path=path):
+                self.assertEqual(self.tool_file(path).status_code, 400)
+        self.assertEqual(self.tool_file("overview.md", tool="other").status_code, 400)
+
+    def test_too_large_refused(self):
+        (self.outputs / "big.json").write_text("x" * (MAX_TOOL_FILE + 1))
+        self.assertEqual(self.tool_file("big.json").status_code, 400)
+
+    def test_owner_only_and_read_only(self):
+        for path in ("/api/tools", "/api/tool/file?tool=market&path=overview.md"):
+            with self.subTest(path=path):
+                self.assertEqual(self.client.get(path).status_code, 403)
+        self.assertEqual(self.client.put("/api/tool/file", json={}, headers=PAGE).status_code, 405)
+
+    def test_missing_folder_lists_no_files(self):
+        self.outputs.rename(self.brain / "gone")
+        self.assertEqual(self.client.get("/api/tools", headers=OWNER).json(), [{"name": "market", "files": []}])
+
+
+class NoToolsTest(WebCase):
+    def test_empty_list(self):
+        self.assertEqual(self.client.get("/api/tools", headers=OWNER).json(), [])
+
+
+class LoadToolsTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.path = Path(tmp.name) / "tools.toml"
+
+    def test_missing_file_means_no_tools(self):
+        self.assertEqual(load_tools(self.path), [])
+
+    def test_reads_tools(self):
+        self.path.write_text('[[tool]]\nname = "market"\noutputs = "/srv/market/out"\n')
+        self.assertEqual(load_tools(self.path), [{"name": "market", "outputs": Path("/srv/market/out")}])
+
+    def test_refusals(self):
+        for text in ('[[tool]]\nname = "a b"\noutputs = "/x"\n',
+                     '[[tool]]\nname = "a"\noutputs = "relative"\n',
+                     '[[tool]]\noutputs = "/x"\n',
+                     '[[tool]]\nname = "a"\noutputs = "/x"\n[[tool]]\nname = "a"\noutputs = "/y"\n',
+                     "not toml ["):
+            with self.subTest(text=text):
+                self.path.write_text(text)
+                with self.assertRaises(ValueError):
+                    load_tools(self.path)
 
 if __name__ == "__main__":
     unittest.main()

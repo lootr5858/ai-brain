@@ -1,11 +1,15 @@
 """The owner's dashboard: browse the brain and edit knowledge files under the same store rules as MCP.
 
+It also shows, read-only, the output folders of local tools listed in a TOML file outside the repo.
+
 Agents can write these files, so the page treats their text as untrusted; see the CSP below. Every
 request needs the owner's Cloudflare Access login. Cloudflare adds that login to any request carrying
 its cookie, even one started by another site, so writes must also prove they came from this page.
 """
 from __future__ import annotations
 
+import re
+import tomllib
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -27,6 +31,9 @@ from brain.store import MAX_HITS, Conflict, Store, StoreError, digest
 STATIC = Path(__file__).parent / "static"
 VIA = "via dashboard"
 MAX_BODY = 1_000_000
+TOOL_NAME = re.compile(r"[A-Za-z0-9_-]{1,40}")
+TOOL_FILE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,99}\.(md|yaml|yml|json)")
+MAX_TOOL_FILE = 4_000_000
 HEADERS = {
     "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; "
                                "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
@@ -103,9 +110,47 @@ async def _arguments(request: Request) -> Any:
     return body
 
 
-def dashboard(brain: Path, owner: Callable[[str], str | None], public_url: str) -> Mount:
+def load_tools(path: Path) -> list[dict]:
+    """Tools whose output folders the dashboard shows read-only, from a local TOML file.
+
+    Each `[[tool]]` has a `name` and an absolute `outputs` folder. No file means no tools.
+    Raises ValueError on a file that breaks these rules.
+    """
+    try:
+        with open(path, "rb") as file:
+            data = tomllib.load(file)
+    except FileNotFoundError:
+        return []
+    except (OSError, tomllib.TOMLDecodeError) as exc:
+        raise ValueError(f"{path}: {exc}") from None
+    tools, names = [], set()
+    for entry in data.get("tool", []):
+        name, outputs = entry.get("name") if isinstance(entry, dict) else None, None
+        if isinstance(entry, dict) and isinstance(entry.get("outputs"), str):
+            outputs = Path(entry["outputs"])
+        if not isinstance(name, str) or not TOOL_NAME.fullmatch(name) or name in names:
+            raise ValueError(f"{path}: each tool needs a unique `name` of letters, digits, - or _")
+        if outputs is None or not outputs.is_absolute():
+            raise ValueError(f"{path}: tool {name} needs an absolute `outputs` folder")
+        names.add(name)
+        tools.append({"name": name, "outputs": outputs})
+    return tools
+
+
+def _tool_files(outputs: Path) -> list[Path]:
+    """Plain files at the top of a tool's output folder whose names the dashboard can show."""
+    try:
+        entries = list(outputs.iterdir())
+    except OSError:
+        return []
+    return sorted((p for p in entries if TOOL_FILE.fullmatch(p.name) and p.is_file() and not p.is_symlink()),
+                  key=lambda p: p.name)
+
+
+def dashboard(brain: Path, owner: Callable[[str], str | None], public_url: str, tools: list[dict] = ()) -> Mount:
     """Build the dashboard as a catch-all mount: whatever isn't public before it needs the owner."""
     agents, user = Store(Path(brain) / "agents"), Store(Path(brain) / "user")
+    by_name = {tool["name"]: tool for tool in tools}
 
     def skill(name: str) -> dict:
         base = f"{SKILLS}/{name}"
@@ -163,6 +208,24 @@ def dashboard(brain: Path, owner: Callable[[str], str | None], public_url: str) 
     def diff(args: Any) -> dict:
         return {"diff": user.diff(_field(args, "path"), args.get("sha") or "")}
 
+    def tool_list(args: Any) -> list[dict]:
+        return [{"name": tool["name"],
+                 "files": [{"path": p.name, "size": p.stat().st_size} for p in _tool_files(tool["outputs"])]}
+                for tool in tools]
+
+    def tool_file(args: Any) -> dict:
+        tool = by_name.get(_field(args, "tool"))
+        if tool is None:
+            raise StoreError("no such tool")
+        name = _field(args, "path")
+        found = next((p for p in _tool_files(tool["outputs"]) if p.name == name), None)
+        if found is None:
+            raise StoreError(f"not a file of this tool: {name}")
+        if found.stat().st_size > MAX_TOOL_FILE:
+            raise StoreError(f"{name} is larger than {MAX_TOOL_FILE:,} bytes")
+        text = found.read_text(encoding="utf-8")
+        return {"text": text, "hash": digest(text)}
+
     routes = Router([
         Route("/api/tree", _endpoint(tree), methods=["GET"]),
         Route("/api/file", _endpoint(read_file), methods=["GET"]),
@@ -172,6 +235,8 @@ def dashboard(brain: Path, owner: Callable[[str], str | None], public_url: str) 
         Route("/api/history", _endpoint(history), methods=["GET"]),
         Route("/api/diff", _endpoint(diff), methods=["GET"]),
         Route("/api/restore", _endpoint(restore_file), methods=["POST"]),
+        Route("/api/tools", _endpoint(tool_list), methods=["GET"]),
+        Route("/api/tool/file", _endpoint(tool_file), methods=["GET"]),
         Mount("/", StaticFiles(directory=STATIC, html=True)),
     ])
     return Mount("/", OwnerOnly(RequestBodyLimitMiddleware(routes, MAX_BODY), owner, public_url))

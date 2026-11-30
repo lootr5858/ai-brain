@@ -16,6 +16,8 @@ const treeBox = document.getElementById("tree");
 const toastBox = document.getElementById("toast");
 const state = {
   tree: { user: [], skills: [] },
+  tools: [],
+  toolFile: null,
   open: new Map(),
   hash: "",
   lastFile: "",
@@ -122,7 +124,7 @@ const attempt = (note, fn) => async () => {
   }
 };
 
-// ---- routes: #/user/<path> · #/skills/<name>/<path> · #/search/<query> · #/new
+// ---- routes: #/user/<path> · #/skills/<name>/<path> · #/tool/<name>/<file> · #/search/<query> · #/new
 
 const encodePath = (path) => path.split("/").map(encodeURIComponent).join("/");
 const route = (store, path) => `#/${store}/${encodePath(path)}`;
@@ -153,6 +155,7 @@ async function navigate() {
   if (head === "search" && rest) await showSearch(rest);
   else if (head === "new") showNew();
   else if ((head === "user" || head === "skills") && rest) await showFile(head, rest);
+  else if (head === "tool" && rest) await showTool(rest);
   else landing();
   markCurrent();
 }
@@ -649,6 +652,65 @@ function showReader() {
   );
 }
 
+// ---- tools: read-only output folders of local tools, fetched again every minute while open
+
+const TOOL_VIEWS = /\.(md|markdown|ya?ml)$/i;
+const TOOL_REFRESH_MS = 60_000;
+
+const toolViews = (tool) => tool.files.map((file) => file.path).filter((path) => TOOL_VIEWS.test(path))
+  .sort((a, b) => (b === "overview.md") - (a === "overview.md") || a.localeCompare(b));
+
+async function showTool(rest) {
+  const slash = rest.indexOf("/");
+  const name = slash < 0 ? rest : rest.slice(0, slash);
+  const path = slash < 0 ? "" : rest.slice(slash + 1);
+  if (!path) {
+    const tool = state.tools.find((one) => one.name === name);
+    const first = tool && toolViews(tool)[0];
+    if (first) location.replace(route("tool", `${name}/${first}`));
+    else setMain(bar(name), h("p", { class: "empty" }, "This tool has no files to show yet."));
+    return;
+  }
+  const turn = ++state.turn;
+  try {
+    const file = await api("GET", "/api/tool/file", { tool: name, path });
+    if (turn !== state.turn) return;
+    state.file = null;
+    state.toolFile = { name, path, ...file };
+    state.lastFile = route("tool", `${name}/${path}`);
+    drawTool();
+  } catch (error) {
+    if (turn !== state.turn) return;
+    state.toolFile = null;
+    state.mode = "";
+    setMain(bar(`${name}/${path}`), h("div", { class: "page" }, problem(error)));
+  }
+}
+
+function drawTool(keepScroll = false) {
+  const { name, path, text } = state.toolFile;
+  const top = main.scrollTop;
+  state.mode = "tool";
+  document.title = `${path} · ${name} · Brain`;
+  const body = renderText(path, text, { store: "tool", path: `${name}/${path}` });
+  setMain(
+    bar(`${name}/${path}`, h("span", { class: "chip", title: "Output of a local tool, fetched again every minute while this page is open." }, "live · view only")),
+    h("article", { class: `page${body.classList.contains("records") ? " wide" : ""}` }, body),
+  );
+  if (keepScroll) main.scrollTop = top;
+}
+
+async function refreshTool() {
+  if (document.hidden || state.mode !== "tool" || !state.toolFile) return;
+  const { name, path, hash } = state.toolFile;
+  const turn = state.turn;
+  const fresh = await api("GET", "/api/tool/file", { tool: name, path }).catch(() => null);
+  if (fresh && turn === state.turn && state.mode === "tool" && fresh.hash !== hash) {
+    state.toolFile = { name, path, ...fresh };
+    drawTool(true);
+  }
+}
+
 // ---- editing: one view for a change and for a new file
 
 function startEdit() {
@@ -867,7 +929,9 @@ function highlight(text, query) {
 // ---- file tree
 
 async function refreshTree() {
-  state.tree = await api("GET", "/api/tree");
+  const [tree, tools] = await Promise.all([api("GET", "/api/tree"), api("GET", "/api/tools")]);
+  state.tree = tree;
+  state.tools = tools;
   drawTree();
 }
 
@@ -908,7 +972,13 @@ function fileName(name) {
 }
 
 function drawTree() {
+  const tools = state.tools.length ? [
+    h("h2", null, "Tools", h("small", null, "live")),
+    ...state.tools.map((tool) => disclosure(`tool:${tool.name}`, true, tool.name,
+      toolViews(tool).map((path) => h("a", { href: route("tool", `${tool.name}/${path}`) }, fileName(path))))),
+  ] : [];
   treeBox.replaceChildren(
+    ...tools,
     h("h2", null, "Knowledge"),
     ...drawFolder(folderOf(state.tree.user), "").flat(Infinity),
     h("h2", null, "Skills", h("small", null, "view only")),
@@ -947,6 +1017,10 @@ const runSearch = debounce(() => {
 async function refreshOnReturn() {
   if (document.hidden) return;
   await refreshTree().catch(() => {});
+  if (state.mode === "tool") {
+    await refreshTool();
+    return;
+  }
   if (state.mode !== "read" || !state.file) return;
   const { store, path, hash, dirty } = state.file;
   const turn = state.turn;
@@ -962,6 +1036,7 @@ document.getElementById("new").addEventListener("click", () => { location.hash =
 document.getElementById("scrim").addEventListener("click", () => document.body.classList.remove("nav-open"));
 document.addEventListener("visibilitychange", refreshOnReturn);
 window.addEventListener("hashchange", navigate);
+setInterval(refreshTool, TOOL_REFRESH_MS);
 window.addEventListener("beforeunload", (event) => { if (edited()) event.preventDefault(); });
 window.addEventListener("keydown", (event) => {
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s" && state.editor) {
