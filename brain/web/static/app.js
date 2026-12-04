@@ -687,17 +687,24 @@ async function showTool(rest) {
   }
 }
 
-function drawTool(keepScroll = false) {
+function drawTool(refresh = false) {
   const { name, path, text } = state.toolFile;
-  const top = main.scrollTop;
+  const where = `${name}/${path}`;
   state.mode = "tool";
   document.title = `${path} · ${name} · Brain`;
-  const body = renderText(path, text, { store: "tool", path: `${name}/${path}` });
+  const body = renderText(path, text, { store: "tool", path: where });
+  const wide = body.classList.contains("records");
+  // A refresh swaps only the rendered file, so the adder keeps its focus, typing and hits.
+  const page = main.querySelector(":scope > article.tool-page");
+  if (refresh && page?.dataset.file === where) {
+    page.classList.toggle("wide", wide);
+    page.lastElementChild.replaceWith(body);
+    return;
+  }
   setMain(
-    bar(`${name}/${path}`, h("span", { class: "chip", title: "Output of a local tool, fetched again every minute while this page is open." }, "live · view only")),
-    h("article", { class: `page${body.classList.contains("records") ? " wide" : ""}` }, adder(name), body),
+    bar(where, h("span", { class: "chip", title: "Output of a local tool, fetched again every minute while this page is open." }, "live · view only")),
+    h("article", { class: `page tool-page${wide ? " wide" : ""}`, "data-file": where }, adder(name), body),
   );
-  if (keepScroll) main.scrollTop = top;
 }
 
 // ---- adding to the watchlist: search a tool's symbols.json, append the pick to the knowledge file
@@ -709,10 +716,13 @@ function adder(name) {
   const tool = state.tools.find((one) => one.name === name);
   if (!tool || !tool.files.some((file) => file.path === "symbols.json")) return null;
   if (state.adder?.name === name) return state.adder.node;
-  const input = h("input", { class: "search", type: "search", placeholder: "Search symbols to add to the watchlist", "aria-label": "Search symbols", autocomplete: "off", spellcheck: "false" });
+  const input = h("input", { class: "search", type: "search", placeholder: "Symbol or company, e.g. NVDA or Nvidia", "aria-label": "Search symbols to add to the watchlist", autocomplete: "off", spellcheck: "false" });
   const note = h("div", { class: "note" });
   const list = h("ul", { class: "adder-hits" });
   const panel = { name, symbols: null, held: null };
+  const status = (symbol) => panel.held.get(symbol) === undefined ? null
+    : panel.held.get(symbol) ? h("span", { class: "held", title: `Already tracked by ${name}.` }, "Tracked")
+    : h("span", { class: "held", title: `In ${WATCHLIST} without a ${name} role; set one there.` }, "Listed");
   const draw = attempt(note, async () => {
     const query = input.value.trim();
     if (!query) {
@@ -720,26 +730,29 @@ function adder(name) {
       return;
     }
     panel.symbols ??= JSON.parse((await api("GET", "/api/tool/file", { tool: name, path: "symbols.json" })).text);
-    panel.held ??= await heldSymbols();
+    panel.held ??= await heldSymbols(name);
     note.replaceChildren();
     list.replaceChildren(...matchSymbols(panel.symbols, query).map((item) => {
-      const held = panel.held.has(item.symbol);
-      const add = button(held ? "In watchlist" : "Add", attempt(note, async () => {
+      const add = button("Add", attempt(note, async () => {
         add.disabled = true;
-        const commit = await addToWatchlist(item);
-        panel.held.add(item.symbol);
-        add.textContent = "In watchlist";
-        toast(`Added ${item.symbol} as commit ${commit}`);
-        await refreshTree().catch(() => {});
-      }), "small");
-      add.disabled = held;
-      return h("li", null, h("strong", null, item.symbol), h("span", null, item.name), h("span", { class: "dim" }, item.exchange), add);
+        try {
+          const commit = await addToWatchlist(item, name);
+          panel.held.set(item.symbol, true);
+          add.replaceWith(status(item.symbol));
+          toast(`Added ${item.symbol}; ${name} tracks it from its next run (commit ${commit}).`);
+          await refreshTree().catch(() => {});
+        } finally {
+          add.disabled = false;
+        }
+      }), "small primary");
+      return h("li", null, h("strong", null, item.symbol), h("span", { class: "name", title: item.name }, item.name),
+        h("span", { class: "exch" }, item.exchange), status(item.symbol) || add);
     }));
   });
   input.addEventListener("input", debounce(draw, 150));
   input.addEventListener("focus", () => { panel.held = null; });   // another tab or agent may have changed it
-  panel.node = h("details", { class: "adder" }, h("summary", null, "Add to watchlist"),
-    input, note, list, h("p", { class: "dim" }, `Adds the symbol to ${WATCHLIST} with no tool yet; give it a role there.`));
+  panel.node = h("section", { class: "adder", "aria-label": "Add to watchlist" },
+    h("h2", null, "Add to watchlist"), input, note, list);
   state.adder = panel;
   return panel.node;
 }
@@ -754,20 +767,22 @@ function matchSymbols(symbols, query) {
   return [...exact, ...prefix, ...named].slice(0, MAX_HITS);
 }
 
-async function heldSymbols() {
+// symbol → whether the tool already has a block for it in the watchlist.
+async function heldSymbols(tool) {
   const { text } = await api("GET", "/api/file", { path: WATCHLIST });
   const entries = loadYaml(text);
-  return new Set(Array.isArray(entries) ? entries.filter(isMap).map((entry) => entry.symbol) : []);
+  return new Map((Array.isArray(entries) ? entries.filter(isMap) : [])
+    .map((entry) => [entry.symbol, isMap(entry.tools) && isMap(entry.tools[tool])]));
 }
 
 // JSON strings are valid YAML scalars, so names with quotes or colons stay intact.
-const watchlistEntry = (item) =>
-  `- {symbol: ${JSON.stringify(item.symbol)}, name: ${JSON.stringify(item.name)}, type: STK, market: US, tools: {}, note: ""}\n`;
+const watchlistEntry = (item, tool) =>
+  `- {symbol: ${JSON.stringify(item.symbol)}, name: ${JSON.stringify(item.name)}, type: STK, market: US, tools: {${JSON.stringify(tool)}: {role: context}}, note: ""}\n`;
 
-async function addToWatchlist(item) {
+async function addToWatchlist(item, tool) {
   const { text, hash } = await api("GET", "/api/file", { path: WATCHLIST });
   if (heldIn(text, item.symbol)) throw new ApiError(409, `${item.symbol} is already in ${WATCHLIST}.`);
-  const next = `${text}${text.endsWith("\n") || !text ? "" : "\n"}${watchlistEntry(item)}`;
+  const next = `${text}${text.endsWith("\n") || !text ? "" : "\n"}${watchlistEntry(item, tool)}`;
   return (await api("PUT", "/api/file", { path: WATCHLIST, text: next, base: hash })).commit;
 }
 

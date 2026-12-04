@@ -430,12 +430,18 @@ kbd { padding: 1px 5px; border: 1px solid var(--line); border-radius: 4px; color
 .hit-file { display: inline-flex; align-items: center; gap: .4rem; font-weight: 700; overflow-wrap: anywhere; }
 .hits ul { margin: .25rem 0 0; padding: 0; list-style: none; }
 .hits li { display: flex; gap: .7rem; padding: .08rem 0; overflow-wrap: anywhere; }
-.adder { margin-bottom: 1.25rem; padding: .6rem .8rem; border: 1px solid var(--line); border-radius: 8px; }
-.adder summary { cursor: pointer; font-weight: 700; }
-.adder .search { margin: .6rem 0 .4rem; }
-.adder .note .banner { margin: .4rem 0; }
-.adder-hits { margin: 0; padding: 0; list-style: none; max-height: 20rem; overflow-y: auto; }
-.adder-hits li { display: grid; grid-template-columns: 5.5rem 1fr auto auto; gap: .7rem; align-items: center; padding: .2rem 0; overflow-wrap: anywhere; }
+.adder { max-width: 68ch; margin: 0 auto 1.5rem; padding: .85rem 1rem; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); font-size: 16.5px; }   /* same column as .prose */
+.adder h2 { margin: 0 0 .55rem; font-size: .95rem; }
+.adder .note .banner { margin: .55rem 0 0; }
+.adder-hits { margin: .45rem 0 0; padding: 0; list-style: none; max-height: 20rem; overflow-y: auto; font-size: .9em; }
+.adder-hits:empty { display: none; }
+.adder-hits li { display: grid; grid-template-columns: 5rem minmax(0, 1fr) auto 5.5rem; gap: .75rem; align-items: center; min-height: 2.35rem; padding: .2rem .35rem; border-top: 1px solid var(--line); white-space: nowrap; }
+.adder-hits li:first-child { border-top: 0; }
+.adder-hits strong { font-family: var(--mono); font-size: .92rem; }
+.adder-hits .name { overflow: hidden; text-overflow: ellipsis; }
+.adder-hits .exch { color: var(--dim); font-size: .85rem; }
+.adder-hits button, .adder-hits .held { justify-self: end; }
+.adder-hits .held { color: var(--dim); font-size: .85rem; }
 .line-no { flex: none; min-width: 2.2rem; color: var(--dim); font: .85rem/1.75 var(--mono); text-align: right; }
 mark { border-radius: 2px; background: var(--mark); color: inherit; }
 
@@ -468,6 +474,8 @@ mark { border-radius: 2px; background: var(--mark); color: inherit; }
   .pair-k { font-size: .88em; }
   .filter { flex: 1 1 100%; }
   .count { margin-left: 0; }
+  .adder-hits li { grid-template-columns: 4.5rem minmax(0, 1fr) 5rem; gap: .55rem; }
+  .adder-hits .exch { display: none; }
   button, .button { padding: .45rem .8rem; }
   button.small { padding: .25rem .55rem; }
   button.icon { padding: .45rem .5rem; }
