@@ -97,14 +97,14 @@ agents/
 session:
   - core/*.md
 subagent:
-  - core/working-style.md
+  - core/*.md
 ---
 ```
 
 | Set | Loads | When |
 |---|---|---|
 | `session` | agents README · matching files · user README | session start |
-| `subagent` | matching files | subagent start |
+| `subagent` | agents README · matching files · user README | subagent start |
 
 - A new file matching a glob loads with no other change.
 - One hook output, 9,000 characters at most. Files that don't fit are named in a closing note, so the agent reads them directly.

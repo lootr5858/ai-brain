@@ -56,9 +56,9 @@ class ContextTest(unittest.TestCase):
         self.assertNotIn("name: x", out)
         self.assertIn("no file matches `missing/*.md`", out)
 
-    def test_subagent_set_has_only_manifest_files(self):
+    def test_subagent_set_has_readmes_and_manifest_files(self):
         out = context.text(self.agents, self.user, "subagent")
-        self.assertEqual(labels(out), ["agents/skills/tone/SKILL.md"])
+        self.assertEqual(labels(out), ["agents/README.md", "agents/skills/tone/SKILL.md", "user/README.md"])
 
     def test_no_user_store(self):
         self.assertNotIn("user/README.md", labels(context.text(self.agents, None, "session")))
@@ -85,7 +85,7 @@ class ContextTest(unittest.TestCase):
         write(self.agents / "skills" / "tone" / "SKILL.md", "x" * (context.BUDGET - context.NOTE_ROOM))
         out = context.text(self.agents, self.user, "subagent")
         self.assertLessEqual(len(out), context.BUDGET)
-        self.assertEqual(labels(out), ["agents/skills/tone/SKILL.md"])
+        self.assertEqual(labels(out), ["agents/README.md", "agents/skills/tone/SKILL.md", "user/README.md"])
 
     def test_unclosed_frontmatter_is_no_manifest(self):
         text = "---\nsession:\n  - core/*.md\n"

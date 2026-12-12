@@ -6,10 +6,10 @@ The agents README frontmatter names context sets as glob lists, for example:
     session:
       - core/*.md
     subagent:
-      - core/working-style.md
+      - core/*.md
     ---
 
-The session set also starts with the agents README and ends with the user README.
+Every set starts with the agents README and ends with the user README.
 A set prints as one hook output of at most BUDGET characters; files that do not
 fit are named in a closing note so the agent reads them directly.
 """
@@ -60,14 +60,14 @@ def files(agents: Path, user: Path | None, name: str) -> tuple[list[tuple[str, P
     manifest, _ = split_frontmatter(readme.read_text()) if readme.is_file() else ({}, "")
     selected: list[tuple[str, Path]] = []
     notes: list[str] = []
-    if name == "session" and readme.is_file():
+    if readme.is_file():
         selected.append(("agents/README.md", readme))
     for pattern in manifest.get(name, []):
         found = _matches(agents, pattern)
         if not found:
             notes.append(f"no file matches `{pattern}` in agents/README.md `{name}`")
         selected.extend((f"agents/{path.relative_to(agents)}", path) for path in found)
-    if name == "session" and user is not None and (user / "README.md").is_file():
+    if user is not None and (user / "README.md").is_file():
         selected.append(("user/README.md", user / "README.md"))
     seen: set[Path] = set()
     unique = []
