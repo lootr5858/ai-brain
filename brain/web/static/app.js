@@ -720,9 +720,7 @@ function adder(name) {
   const note = h("div", { class: "note" });
   const list = h("ul", { class: "adder-hits" });
   const panel = { name, symbols: null, held: null };
-  const status = (symbol) => panel.held.get(symbol) === undefined ? null
-    : panel.held.get(symbol) ? h("span", { class: "held", title: `Already tracked by ${name}.` }, "Tracked")
-    : h("span", { class: "held", title: `In ${WATCHLIST} without a ${name} role; set one there.` }, "Listed");
+  const status = (symbol) => panel.held.get(symbol) ? h("span", { class: "held", title: `Already tracked by ${name}.` }, "Tracked") : null;
   const draw = attempt(note, async () => {
     const query = input.value.trim();
     if (!query) {
@@ -779,16 +777,31 @@ async function heldSymbols(tool) {
 const watchlistEntry = (item, tool) =>
   `- {symbol: ${JSON.stringify(item.symbol)}, name: ${JSON.stringify(item.name)}, type: STK, market: US, tools: {${JSON.stringify(tool)}: {role: context}}, note: ""}\n`;
 
+// A new symbol gets a new entry; one already in the file without the tool gets the tool's block.
 async function addToWatchlist(item, tool) {
   const { text, hash } = await api("GET", "/api/file", { path: WATCHLIST });
-  if (heldIn(text, item.symbol)) throw new ApiError(409, `${item.symbol} is already in ${WATCHLIST}.`);
-  const next = `${text}${text.endsWith("\n") || !text ? "" : "\n"}${watchlistEntry(item, tool)}`;
+  const entries = loadYaml(text);
+  const entry = Array.isArray(entries) ? entries.find((one) => isMap(one) && one.symbol === item.symbol) : undefined;
+  if (entry && isMap(entry.tools) && isMap(entry.tools[tool])) throw new ApiError(409, `${item.symbol} is already tracked by ${tool}.`);
+  const next = entry ? withTool(text, item.symbol, tool)
+    : `${text}${text.endsWith("\n") || !text ? "" : "\n"}${watchlistEntry(item, tool)}`;
   return (await api("PUT", "/api/file", { path: WATCHLIST, text: next, base: hash })).commit;
 }
 
-function heldIn(text, symbol) {
-  const entries = loadYaml(text);
-  return Array.isArray(entries) && entries.some((entry) => isMap(entry) && entry.symbol === symbol);
+// Edits the entry's own line, `- {symbol: X, ..., tools: {}, ...}`, so the rest of the file stays as written.
+function withTool(text, symbol, tool) {
+  const lines = text.split("\n");
+  const heads = [`- {symbol: ${symbol},`, `- {symbol: ${JSON.stringify(symbol)},`];
+  const at = lines.findIndex((line) => heads.some((head) => line.startsWith(head)));
+  const parts = at < 0 ? [] : lines[at].split("tools: {}");
+  if (parts.length === 2) {
+    lines[at] = parts.join(`tools: {${JSON.stringify(tool)}: {role: context}}`);
+    const next = lines.join("\n");
+    const entries = loadYaml(next);
+    const entry = Array.isArray(entries) && entries.find((one) => isMap(one) && one.symbol === symbol);
+    if (entry && isMap(entry.tools) && isMap(entry.tools[tool])) return next;
+  }
+  throw new ApiError(422, `${symbol} is in ${WATCHLIST} in a form this button cannot change; set its ${tool} role there.`);
 }
 
 async function refreshTool() {
