@@ -245,7 +245,7 @@ No delete tool. Undo = git, or the dashboard's history.
 - Per-file history, diff, and restore. A restore is a new commit.
 - No delete, rename, or move.
 - Tools: local programs' output folders, view only, under "Tools" in the sidebar. Markdown and YAML files at the top of each folder are listed; a tool opens on its `overview.md` when there is one. The open page is fetched again every minute.
-- Add to watchlist: on a tool whose folder holds `symbols.json` (`[{"symbol", "name", "exchange"}]`), search it and add a pick to the knowledge file `watchlist.yaml` under that tool, as `tools: {<tool>: {role: context}}`, so the tool picks it up on its next run. Hits already in the file show Tracked (the tool has a block for it) or Listed (no block yet). Saved like any edit: one commit, refused if the file changed meanwhile.
+- Add to watchlist: on a tool whose folder holds `symbols.json` (`[{"symbol", "name", "exchange"}]`), search it and add a pick to the knowledge file `watchlist.yaml` under that tool, as `tools: {<tool>: {role: context}}`, so the tool picks it up on its next run. Hits the tool already tracks show Tracked; any other hit shows Add, which appends a new entry or, for a symbol already in the file, sets `tools: {<tool>: {role: context}}` on its one-line entry. Saved like any edit: one commit, refused if the file changed meanwhile.
 
 Tools are listed in `~/.config/brain/tools.toml` (`$XDG_CONFIG_HOME/brain/tools.toml`), outside the repo, read when the server starts:
 
